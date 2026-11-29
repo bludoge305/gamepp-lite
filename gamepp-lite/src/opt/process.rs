@@ -16,6 +16,13 @@ use crate::domain::protect;
 /// 由 `sub_10001c00` 用 .rdata 0x1004e48e 起始的字面量逐条构造；下面是该段的转储
 /// （缺 1 条，见逆向报告 U1）。其中 3 条与别的条目重复（Squirrel/squirrel、
 /// BugReport/bugreport、VALORANT ×2），原表如此，不影响子串匹配的结果。
+///
+/// **不再用于优先级判定**（见 `opt::exec::plan_priority`）：表里混着 `Setup`、`MCU`、
+/// `TPSvc` 这类通用短子串，子串匹配会把 `svchost.exe` / `explorer.exe` 当成游戏，
+/// 再被白名单挡下，最终表现为"跳过 12 个受保护组件 + 0 个进程优先级已调整"。
+/// 现在认游戏只有"① 页识别结果 + 游戏库全等匹配"两个来源；这份表保留下来
+/// 作为逆向对照与排查依据。
+#[allow(dead_code)]
 pub const GAME_PATTERNS: &str = include_str!("../../opt-data/game_patterns.txt");
 
 /// 后台进程黑名单（SystemKillBackPro）：.data 0x10056af8 起 48 条。
@@ -35,6 +42,7 @@ fn parse_list(text: &str) -> Vec<String> {
         .collect()
 }
 
+#[allow(dead_code)]
 pub fn game_patterns() -> Vec<String> {
     parse_list(GAME_PATTERNS)
 }

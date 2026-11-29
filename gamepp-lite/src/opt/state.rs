@@ -46,7 +46,14 @@ pub struct State {
     ///
     /// 优先级是进程级属性，进程一退出就没了，重启后 pid 也必然换人；所以启动对账时
     /// 拿它逐个核实（进程还在 + 名字还对得上 + 优先级仍非 NORMAL），而不是靠猜。
+    /// 这里只记**被提优先级 / 特殊标题降级**的游戏进程（数量少、值得逐项核对）。
     pub priority_targets: Vec<(u32, String)>,
+    /// 被我们降为 BELOW_NORMAL 的后台进程数量。
+    ///
+    /// 一次降级动辄上百个进程，逐个 pid 写进状态文件既冗余、对账时又会刷出上百行
+    /// 「已复位」；但它们确实是本次优化留下的改动（还原会一起复位），所以要记一个数，
+    /// 用于「是否还有可还原内容」的判定。启动对账只能按"是否同一次开机"判断。
+    pub priority_lowered: usize,
     /// 被提权的游戏 pid（便于诊断）。
     pub game_pid: u32,
     /// 写盘时所在的这次开机标记（见 [`boot_stamp`]）。只由 `load` 填充，
@@ -96,6 +103,7 @@ impl State {
                 "killed_wallpaper" => st.killed_wallpaper = split_list(v, &[';']),
                 // pid|名字，条目之间用分号（| 与 ; 在 Windows 文件名里都是非法的，不会撞）。
                 "priority_targets" => st.priority_targets = parse_targets(v),
+                "priority_lowered" => st.priority_lowered = v.parse().unwrap_or(0),
                 _ => {}
             }
         }
@@ -120,6 +128,7 @@ impl State {
              stopped_services={}\n\
              killed_wallpaper={}\n\
              priority_targets={}\n\
+             priority_lowered={}\n\
              boot_stamp={}\n",
             if self.optimized { 1 } else { 0 },
             self.game_pid,
@@ -129,6 +138,7 @@ impl State {
             self.stopped_services.join(","),
             self.killed_wallpaper.join(";"),
             targets.join(";"),
+            self.priority_lowered,
             boot_stamp(),
         )
     }
@@ -164,6 +174,7 @@ impl State {
         self.stopped_services.len()
             + self.killed_wallpaper.len()
             + self.priority_targets.len()
+            + usize::from(self.priority_lowered > 0)
             + usize::from(self.plan_switched)
     }
 }
@@ -254,6 +265,20 @@ pub fn reconcile_at_startup() -> Startup {
             next.priority_targets.push((*pid, name.clone()));
         } else {
             lost.push(format!("进程优先级已复位 {name}（{pid}）"));
+        }
+    }
+
+    // ⑤ 后台降级：没有逐 pid 记录（一次上百个进程，写进状态文件既冗余、对账时又会
+    //    刷出上百行），只能按"是否同一次开机"判断 —— 重启后进程优先级本来就回到
+    //    NORMAL，等于已经自动还原了。
+    if saved.priority_lowered > 0 {
+        if rebooted {
+            lost.push(format!(
+                "{} 个后台进程的优先级降级随重启已失效",
+                saved.priority_lowered
+            ));
+        } else {
+            next.priority_lowered = saved.priority_lowered;
         }
     }
 
@@ -439,6 +464,7 @@ mod tests {
             plan_switched: true,
             plan_target: Some("9fda562c-d377-43d5-bb2c-afcb0a22c547".into()),
             priority_targets: vec![(1234, "cs2.exe".into()), (5678, "PING.EXE".into())],
+            priority_lowered: 37,
             game_pid: 999,
             boot_stamp: None,
         };

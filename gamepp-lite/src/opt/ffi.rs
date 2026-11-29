@@ -20,6 +20,7 @@ pub const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
 pub const WAIT_OBJECT_0: DWORD = 0;
 
 pub const PROCESS_TERMINATE: DWORD = 0x0001;
+pub const PROCESS_SET_INFORMATION: DWORD = 0x0200;
 pub const PROCESS_ALL_ACCESS: DWORD = 0x001F_FFFF;
 pub const PROCESS_QUERY_LIMITED_INFORMATION: DWORD = 0x1000;
 pub const TH32CS_SNAPPROCESS: DWORD = 0x0000_0002;
@@ -202,6 +203,8 @@ unsafe extern "system" {
     pub fn OpenClipboard(hwnd_owner: HANDLE) -> BOOL;
     pub fn EmptyClipboard() -> BOOL;
     pub fn CloseClipboard() -> BOOL;
+    pub fn GetForegroundWindow() -> HANDLE;
+    pub fn GetWindowThreadProcessId(hwnd: HANDLE, pid: *mut DWORD) -> DWORD;
 }
 
 #[link(name = "shell32")]

@@ -32,8 +32,8 @@ Rust 复刻：带图形界面的 `GamePP-Lite`、零依赖命令行版 `gamepp-w
 
 ```
 build-installer.cmd                              :: 先构建
-dist\gamepp-lite-setup-0.2.7.exe                 :: 交互式安装
-dist\gamepp-lite-setup-0.2.7.exe /S /D=D:\Tools\GamePP-Lite
+dist\gamepp-lite-setup-0.2.9.exe                 :: 交互式安装
+dist\gamepp-lite-setup-0.2.9.exe /S /D=D:\Tools\GamePP-Lite
 ```
 
 只用命令行版：
@@ -85,6 +85,10 @@ gamepp-winopt.exe stop
 2. **Wallpaper Engine 可还原**：终止前记录 exe 路径，还原时重新启动（原版杀掉就不管了）。
 3. **未勾选「调整游戏进程优先级」时整段跳过**（原版是"命中特征表就改"：勾选写 ABOVE_NORMAL、
    不勾写 NORMAL。本工程按"没勾就不动"处理，避免用户没勾却被改了优先级）。
+   图形版勾选后的口径也换了：**① 页识别到的游戏进程（含游戏库命中）→ HIGH，其余当前会话进程
+   → BELOW_NORMAL**（前台窗口不降级、已是低优先级的跳过）。不再用 371 条子串特征表判游戏 ——
+   表里的 `Setup` / `MCU` / `TPSvc` 会把 `svchost.exe`、`explorer.exe` 当成游戏，再被白名单
+   整批挡下，日志最终只剩「0 个进程优先级已调整」。命令行版仍是原版逻辑。
 
 ## 版权与声明
 
@@ -101,7 +105,7 @@ gamepp-winopt.exe stop
 
 - 逆向报告：`report/gamepp-four-features-reverse-report.md`
 - 架构设计：`gamepp-lite/docs/architecture.md`
-- 一键构建（主程序 + 安装包）：`build-installer.cmd` → `dist\gamepp-lite-setup-0.2.7.exe`
+- 一键构建（主程序 + 安装包）：`build-installer.cmd` → `dist\gamepp-lite-setup-0.2.9.exe`
 - 只构建主程序：`gamepp-lite\build.cmd`
 
 | ① 游戏识别 | ② Windows 优化 | ③ 设置 |

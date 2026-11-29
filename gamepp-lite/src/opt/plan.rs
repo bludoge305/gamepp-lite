@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct OptPlan {
     // ---------------- 常用 ----------------
-    /// SystemGameProPriority：命中的游戏进程提到 ABOVE_NORMAL。
+    /// SystemGameProPriority：游戏进程提到 HIGH，其余进程降到 BELOW_NORMAL。
     pub game_priority: bool,
     /// SystemKillBackPro：结束后台黑名单进程（不可恢复）。
     pub kill_background: bool,

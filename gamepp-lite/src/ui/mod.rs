@@ -125,12 +125,30 @@ pub fn text_cell_align(
     resp
 }
 
+/// 单行文本：超长截断，悬停看全文 —— **只弹一条**提示。
+///
+/// egui 0.37 的 `Label` 自带「被省略就弹全文」的行为（`show_tooltip_when_elided`
+/// 默认开，见 `widgets/label.rs`）。再叠一次 `.on_hover_text(text)` 就会在同一位置
+/// 叠出两条一模一样的提示（实测：悬停后上下各一行完整文案）。这里显式关掉自动那条，
+/// 只留手动这条 —— 未截断时也能看到全文，行为一致。
+pub fn elided_text(ui: &mut egui::Ui, text: &str, size: f32, color: Option<Color32>) -> egui::Response {
+    let mut rt = RichText::new(text).size(size);
+    if let Some(c) = color {
+        rt = rt.color(c);
+    }
+    ui.add(
+        egui::Label::new(rt)
+            .truncate()
+            .show_tooltip_when_elided(false),
+    )
+    .on_hover_text(text)
+}
+
 /// 键值行；值过长时截断，悬停看全文。
 pub fn kv(ui: &mut egui::Ui, k: &str, v: &str) {
     ui.horizontal(|ui| {
         text_cell(ui, k, 92.0, 12.0, muted(ui));
-        ui.add(egui::Label::new(RichText::new(v).size(12.0)).truncate())
-            .on_hover_text(v);
+        elided_text(ui, v, 12.0, None);
     });
 }
 
@@ -171,8 +189,9 @@ pub fn check_row(ui: &mut egui::Ui, checked: &mut bool, text: &str) -> bool {
     ui.horizontal(|ui| {
         ui.add(Checkbox::new(&mut c));
         ui.add_space(CHECK_TEXT_GAP);
-        ui.add(egui::Label::new(RichText::new(text).size(12.0)).truncate())
-            .on_hover_text(text);
+        // 走 elided_text：截断 + 单条悬停全文（不要在这里再补 on_hover_text，
+        // 否则会和 Label 自带的省略提示叠成两条）。
+        elided_text(ui, text, 12.0, None);
     });
     let changed = c != *checked;
     *checked = c;

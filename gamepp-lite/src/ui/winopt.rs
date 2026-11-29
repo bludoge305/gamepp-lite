@@ -178,7 +178,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
                     );
                     ui.add_space(2.0);
                     let p = &mut app.settings.opt;
-                    changed |= ui::check_row(ui, &mut p.game_priority, "调整游戏进程优先级（ABOVE_NORMAL）");
+                    changed |= ui::check_row(ui, &mut p.game_priority, "调整进程优先级（游戏→高，后台→低）");
                     changed |= ui::check_row(ui, &mut p.kill_background, "关闭影响流畅性的后台进程（48 条黑名单）");
                     changed |= ui::check_row(ui, &mut p.power_high_perf, "电源方案改为高性能");
                     changed |= ui::check_row(ui, &mut p.free_memory, "释放电脑内存（EmptyWorkingSet）");
@@ -187,6 +187,13 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
                     changed |= ui::check_row(ui, &mut p.windows_search, "停止 Windows Search 服务");
                     changed |= ui::check_row(ui, &mut p.flush_dns, "清理 DNS 缓存");
                     changed |= ui::check_row(ui, &mut p.clean_clipboard, "清空剪贴板内容");
+                    ui.add_space(4.0);
+                    // 说明新口径：游戏进程提到「高」，其余进程降到「低于正常」，
+                    // 前台窗口不降级。用户看到日志里的"已调高/已调低"能对上这里。
+                    ui::hint(
+                        ui,
+                        "「游戏识别」认到的游戏进程→「高」；其余进程→「低于正常」（前台窗口不动）。",
+                    );
                     ui.add_space(6.0);
                     // 本列内容高（按钮前），供下帧对齐计算。
                     let h_self = ui.min_rect().height();

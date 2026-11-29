@@ -215,15 +215,23 @@ UI 按钮 → App::start_opt(dry_run, restore)
         → 起 gpp-winopt 线程 → opt::run_plan(&plan, game_pid, dry_run)
             ① 清 DNS  ② 关 Wallpaper Engine  ③ 停后台进程  ④ 释放内存
             ⑤ 停服务 ⑥ 电源方案              ⑦ lodctr /R   ⑧ 清剪贴板
-            ⑨ 优先级（过受保护白名单，命中即跳过）
+            ⑨ 优先级（游戏进程→HIGH、其余进程→BELOW_NORMAL，过受保护白名单，命中即跳过）
         → 逐行日志回传 UI；非预演时 State::save()（还原则 State::clear()）
           「关闭 Wallpaper Engine」终止前记录 exe 路径，还原时逐个重启
           （文件已删除 / 同名进程已在运行则跳过）
 ```
 
 状态文件除了"做过什么"，还记**怎么核实它还在生效**：`plan_target`（切到哪个方案）、
-`priority_targets`（改过哪些 pid 的优先级）、`boot_stamp`（哪一次开机写的）。
-没有这三项，重启后只能靠猜 —— 这正是"重启后仍显示已优化"的来源。
+`priority_targets`（改过哪些 pid 的优先级，只记游戏进程）、`priority_lowered`
+（降过多少个后台进程 —— 一次上百个，只记数量）、`boot_stamp`（哪一次开机写的）。
+没有这几项，重启后只能靠猜 —— 这正是"重启后仍显示已优化"的来源。
+
+优先级判定的两个来源（`opt::exec::plan_priority`，纯函数、可单测）：
+① 页「游戏识别」处于 `InGame` 的 `game_pid`，以及进程名与游戏库条目**全等**的进程 ⇒ 提到
+`HIGH_PRIORITY_CLASS`；其余当前会话进程 ⇒ 降到 `BELOW_NORMAL_PRIORITY_CLASS`。
+不用那 371 条子串特征表：表里 `Setup` / `MCU` / `TPSvc` 这类通用短串会命中
+`svchost.exe`、`explorer.exe`、`NVDisplay.Container.exe`，再被白名单整批挡下，
+最终日志表现为「跳过 12 个受保护组件 → 没有可处理的游戏进程 → 0 个已调整」。
 
 ### 6.4 启动对账（已优化 / 已还原的唯一来源）
 
@@ -239,6 +247,7 @@ rebooted = saved.boot_stamp 与本次开机标记相差 > 10s（旧文件没有�
 ② 进程    exe 文件已不存在，或同名进程又跑起来了 ⇒ 作废
 ③ 电源    当前活动方案 ≠ plan_target ⇒ 作废（重启不会自动改回，所以不看 rebooted）
 ④ 优先级  记录的 pid 不在进程表 / 名字对不上 / 已回到 NORMAL ⇒ 作废
+⑤ 后台降级 只能按"是否同一次开机"判断：重启后进程优先级本来就回到 NORMAL
 
 剩余项 == 0  → State::clear()，显示「已还原」
 剩余项  > 0  → 按剩余子集重写状态文件，显示「已优化」（还原只处理这些）
@@ -302,14 +311,16 @@ assets/app-opt.ico  绿底 + 对勾  ← 已优化
 ## 8. 与 `gamepp-winopt` 合并的说明
 
 原工程是**零依赖命令行程序**（`status / start / stop`），本次把它的 6 个能力文件整体搬进
-`src/opt/`，只做了三处改动：
+`src/opt/`，只做了四处改动：
 
 1. 输出从 `println!` 改成 `&mut Vec<String>`，由 GUI 展示 + 落 `runtime.log`；
 2. 配置源从"读 GamePP 的 INI"改成"自己的 `OptPlan`"（不再提供 INI 导入）；
-3. 增加一条**安全偏差**：提优先级前跳过系统关键进程
+3. 增加一条**安全偏差**：改优先级前跳过系统关键进程
    （`svchost.exe / explorer.exe / services.exe / lsass.exe / dwm.exe` 等，完整名单见 `domain/protect.rs`）与自身进程。
    原因：原版对"命中特征表"的进程无差别处理，实测会命中 svchost 一类系统进程；
    给它们提优先级没有收益、反而可能拖慢整机。日志里会写明"跳过 N 个系统关键进程"。
+4. 判定依据换成识别结果："游戏进程→HIGH、其余进程→BELOW_NORMAL"（细节见 6.3）。
+   命令行版仍保留原版的"特征表 + ABOVE_NORMAL"，两边互不影响。
 
 命令行版仍然保留在 `gamepp-winopt/`，两者互不依赖。
 
