@@ -132,6 +132,8 @@ pub struct App {
 }
 
 impl App {
+    /// `launch_note` 是启动时自动申请管理员权限没成功的原因（由 `win::autostart`
+    /// 给出）。自启时窗口是隐藏的，用户只有打开界面才看得到，所以落到 ② 页「执行日志」。
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         tray: TrayHandle,
@@ -139,6 +141,7 @@ impl App {
         awake_rx: Receiver<()>,
         started_by_os: bool,
         startup: opt::StartupState,
+        launch_note: Option<String>,
     ) -> Self {
         // CJK 字体作为打底（base），主题字体在它之上安装；
         // 再应用 shadcn vega 主题（含深色样式）并锁定深色模式。
@@ -198,6 +201,10 @@ impl App {
         };
         let services = Services::start(cfg);
         services.snapshot_log(Level::Info, "界面就绪，识别服务已启动");
+        if let Some(note) = launch_note {
+            // 放在"界面就绪"之后：状态栏显示最后一条，用户一打开就看到原因。
+            services.snapshot_log(Level::Warn, note);
+        }
 
         // 常驻刷新：即使窗口被最小化也保证事件循环被唤醒，
         // 这样托盘菜单/唤醒信号仍能即时响应。

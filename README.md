@@ -32,8 +32,8 @@ Rust 复刻：带图形界面的 `GamePP-Lite`、零依赖命令行版 `gamepp-w
 
 ```
 build-installer.cmd                              :: 先构建
-dist\gamepp-lite-setup-0.2.9.exe                 :: 交互式安装
-dist\gamepp-lite-setup-0.2.9.exe /S /D=D:\Tools\GamePP-Lite
+dist\gamepp-lite-setup-0.3.0.exe                 :: 交互式安装
+dist\gamepp-lite-setup-0.3.0.exe /S /D=D:\Tools\GamePP-Lite
 ```
 
 只用命令行版：
@@ -48,7 +48,8 @@ gamepp-winopt.exe stop
 ```
 
 两者都需要管理员权限才能实际生效；命令行版会自动弹 UAC 拉起提权副本，图形版在 ② 页有
-「以管理员身份重启」。
+「以管理员身份重启」，并且**启动时（含开机自启）会自己申请一次提权**（拒绝或失败则以普通
+权限继续跑；可用 ③ 页「启动时自动申请管理员权限」关掉）。
 
 ## 这个模块做了什么
 
@@ -105,7 +106,7 @@ gamepp-winopt.exe stop
 
 - 逆向报告：`report/gamepp-four-features-reverse-report.md`
 - 架构设计：`gamepp-lite/docs/architecture.md`
-- 一键构建（主程序 + 安装包）：`build-installer.cmd` → `dist\gamepp-lite-setup-0.2.9.exe`
+- 一键构建（主程序 + 安装包）：`build-installer.cmd` → `dist\gamepp-lite-setup-0.3.0.exe`
 - 只构建主程序：`gamepp-lite\build.cmd`
 
 | ① 游戏识别 | ② Windows 优化 | ③ 设置 |

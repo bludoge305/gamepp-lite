@@ -15,6 +15,7 @@ pub type DWORD = u32;
 pub type LONG = i32;
 pub type LPCWSTR = *const u16;
 pub type LPCSTR = *const u8;
+pub type PSID = *mut c_void;
 
 pub const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
 pub const WAIT_OBJECT_0: DWORD = 0;
@@ -45,8 +46,29 @@ pub const SC_STATUS_PROCESS_INFO: i32 = 0;
 
 pub const TOKEN_QUERY: DWORD = 0x0008;
 pub const TOKEN_ELEVATION: i32 = 20;
+/// `TokenLinkedToken`：被 UAC 过滤的令牌能问到"同一个账户的完整令牌"。
+pub const TOKEN_LINKED_TOKEN: i32 = 19;
 pub const SW_SHOWNORMAL: i32 = 1;
 pub const ERROR_CANCELLED: DWORD = 1223;
+
+// ---- 账户组判定（`in_admin_group`） ----------------------------------------
+/// NT 权威标识：SID 前缀 `S-1-5-...`。
+/// 内置管理员组 = `S-1-5-32-544`（SECURITY_NT_AUTHORITY + BUILTIN + ADMINS）。
+#[repr(C)]
+pub struct SID_IDENTIFIER_AUTHORITY {
+    pub Value: [u8; 6],
+}
+pub const SECURITY_NT_AUTHORITY: SID_IDENTIFIER_AUTHORITY = SID_IDENTIFIER_AUTHORITY {
+    Value: [0, 0, 0, 0, 0, 5],
+};
+pub const SECURITY_BUILTIN_DOMAIN_RID: DWORD = 0x0000_0020;
+pub const DOMAIN_ALIAS_RID_ADMINS: DWORD = 0x0000_0220;
+
+/// `GetTokenInformation(TokenLinkedToken)` 的输出：一个指向完整令牌的句柄。
+#[repr(C)]
+pub struct TOKEN_LINKED_TOKEN {
+    pub LinkedToken: HANDLE,
+}
 
 #[repr(C)]
 pub struct PROCESSENTRY32W {
@@ -196,6 +218,23 @@ unsafe extern "system" {
         len: DWORD,
         ret_len: *mut DWORD,
     ) -> BOOL;
+    /// 按 SID 拼一个良构 SID（内核口径的"内置管理员组"）。
+    pub fn AllocateAndInitializeSid(
+        authority: *const SID_IDENTIFIER_AUTHORITY,
+        sub_count: u8,
+        sub0: DWORD,
+        sub1: DWORD,
+        sub2: DWORD,
+        sub3: DWORD,
+        sub4: DWORD,
+        sub5: DWORD,
+        sub6: DWORD,
+        sub7: DWORD,
+        sid: *mut PSID,
+    ) -> BOOL;
+    pub fn FreeSid(sid: PSID) -> PSID;
+    /// `token` 传空句柄 = 当前进程的有效令牌。
+    pub fn CheckTokenMembership(token: HANDLE, sid: PSID, is_member: *mut BOOL) -> BOOL;
 }
 
 #[link(name = "user32")]

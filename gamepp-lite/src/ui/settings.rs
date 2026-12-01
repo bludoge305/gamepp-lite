@@ -165,9 +165,24 @@ pub fn show(ui: &mut egui::Ui, app: &mut App) {
             changed = true;
         }
         let mut boot = app.autostart_on;
-        if ui::check_row(ui, &mut boot, "开机自启（提权开启时同时写入全机）") {
+        // 括号里的"管理员权限下"说的是**进程当前**有没有令牌，不是下面那个提权开关：
+        // 提权时写 HKLM（全机生效），未提权时写 HKCU（仅当前用户），始终只写一份。
+        if ui::check_row(ui, &mut boot, "开机自启（管理员权限下改为全机生效）") {
             app.set_autostart(boot);
         }
+        // 与上一项独立：上一项管"登录后是否自动拉起"，本项管"拉起后是否要管理员令牌"。
+        // 两者都不勾也能用，只是 ② 页只能预演。
+        let mut auto_elev = app.settings.elevate_on_start;
+        if ui::check_row(ui, &mut auto_elev, "启动时自动申请管理员权限") {
+            app.settings.elevate_on_start = auto_elev;
+            changed = true;
+        }
+        ui::hint(
+            ui,
+            "勾选后每次启动都会请求管理员权限（UAC 确认一次），与「开机自启」互不影响：\
+             自启决定是否随登录启动，本项决定启动后拿不拿管理员。拒绝提权不会退出，\
+             程序以普通权限继续运行，执行优化时再到 ② 页手动提权即可。",
+        );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui

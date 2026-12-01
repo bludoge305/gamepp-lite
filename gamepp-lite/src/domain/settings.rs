@@ -17,6 +17,16 @@ pub struct Settings {
     pub balloon: bool,
     /// 开机自启。
     pub autostart: bool,
+    /// 启动时自动申请管理员权限（UAC 确认一次）。
+    ///
+    /// 与 `autostart` 相互独立：`autostart` 决定"登录后是否自动拉起"，本项决定
+    /// "拉起后是否要管理员令牌"。默认开启 —— Run 键/双击都拿不到管理员令牌，
+    /// 不自动申请的话 ② 页只能预演，执行与还原全部要手动提权。
+    ///
+    /// `alias` 兼容本项在 0.2.9 里的旧名字 `elevate_on_autostart`（当时只对自启
+    /// 生效）：老配置读得回来，不会因为改名把用户的选择悄悄丢掉；写回一律用新名。
+    #[serde(alias = "elevate_on_autostart")]
+    pub elevate_on_start: bool,
     /// 会话历史保留条数。
     pub history_limit: usize,
     /// 日志保留条数。
@@ -33,6 +43,7 @@ impl Default for Settings {
             close_to_tray: true,
             balloon: true,
             autostart: false,
+            elevate_on_start: true,
             history_limit: 30,
             log_limit: 300,
             opt: OptPlan::default(),
@@ -90,5 +101,41 @@ impl Settings {
     pub fn save(&self) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".into());
         write_atomic(&config_path(), &text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    /// 「启动时自动申请管理员权限」的读写口径：
+    /// - 缺字段 → 默认开启；
+    /// - 旧名 `elevate_on_autostart`（0.2.9 只对自启生效的那个）→ 读得回来，不丢用户选择；
+    /// - 写回一律用新名，旧名不再出现在文件里。
+    #[test]
+    fn elevate_on_start_reads_legacy_name_and_writes_new_one() {
+        let default: Settings = serde_json::from_str("{}").unwrap();
+        assert!(default.elevate_on_start, "缺字段时应默认开启");
+
+        let legacy: Settings = serde_json::from_str(r#"{"elevate_on_autostart": false}"#).unwrap();
+        assert!(!legacy.elevate_on_start, "旧字段名必须能读回来");
+
+        let text = serde_json::to_string(&legacy).unwrap();
+        assert!(text.contains(r#""elevate_on_start":false"#), "{text}");
+        assert!(!text.contains("elevate_on_autostart"), "只写新名：{text}");
+    }
+
+    /// 两个开关互不覆盖：自启只看 `autostart`，提权只看 `elevate_on_start`。
+    #[test]
+    fn autostart_and_elevate_are_independent() {
+        let s: Settings =
+            serde_json::from_str(r#"{"autostart": true, "elevate_on_start": false}"#).unwrap();
+        assert!(s.autostart);
+        assert!(!s.elevate_on_start);
+
+        let t: Settings =
+            serde_json::from_str(r#"{"autostart": false, "elevate_on_start": true}"#).unwrap();
+        assert!(!t.autostart);
+        assert!(t.elevate_on_start);
     }
 }

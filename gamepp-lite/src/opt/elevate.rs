@@ -30,6 +30,71 @@ pub fn is_elevated() -> bool {
     }
 }
 
+/// 当前账户是否属于内置管理员组（`S-1-5-32-544`）。
+///
+/// 与 [`is_elevated`] 回答的是两个不同问题：UAC 下管理员默认拿的是"过滤后的标准
+/// 令牌"，`is_elevated() == false` 但本函数为 true，`runas` 只需用户点一次"是"；
+/// 标准用户则会被要求**输入管理员凭据**，提权副本跑在别人的账户下 ——
+/// `%LOCALAPPDATA%` 跟着换人，配置、游戏库、优化状态全部另起一份，反而更糟。
+/// 所以自启自动提权只对"管理员组但未提权"这一种情况开放。
+///
+/// 判定必须走 **链接令牌**：过滤后的令牌里 Administrators 标记为
+/// `SE_GROUP_USE_FOR_DENY_ONLY`，直接对当前令牌做 `CheckTokenMembership` 会得到
+/// FALSE —— 管理员被自己的程序判成"标准用户"，功能对最该生效的人群失效（实测踩到）。
+/// `TokenLinkedToken` 给出同一账户未过滤的令牌，UAC 关闭/已提权时该项取不到，
+/// 此时当前令牌本身就有完整的组，直接用它。
+///
+/// 查询失败按"不属于"处理（宁可少提权，也不要每次登录都弹一次凭据框）。
+pub fn in_admin_group() -> bool {
+    unsafe {
+        let mut sid: ffi::PSID = std::ptr::null_mut();
+        let ok = ffi::AllocateAndInitializeSid(
+            &ffi::SECURITY_NT_AUTHORITY,
+            2,
+            ffi::SECURITY_BUILTIN_DOMAIN_RID,
+            ffi::DOMAIN_ALIAS_RID_ADMINS,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            &mut sid,
+        );
+        if ok == 0 {
+            return false;
+        }
+
+        let mut token: ffi::HANDLE = std::ptr::null_mut();
+        if ffi::OpenProcessToken(ffi::GetCurrentProcess(), ffi::TOKEN_QUERY, &mut token) == 0 {
+            ffi::FreeSid(sid);
+            return false;
+        }
+
+        let mut linked: ffi::TOKEN_LINKED_TOKEN = std::mem::zeroed();
+        let mut ret: ffi::DWORD = 0;
+        let has_link = ffi::GetTokenInformation(
+            token,
+            ffi::TOKEN_LINKED_TOKEN,
+            &mut linked as *mut ffi::TOKEN_LINKED_TOKEN as *mut std::ffi::c_void,
+            std::mem::size_of::<ffi::TOKEN_LINKED_TOKEN>() as u32,
+            &mut ret,
+        ) != 0
+            && !linked.LinkedToken.is_null();
+
+        let probe = if has_link { linked.LinkedToken } else { token };
+        let mut member: ffi::BOOL = 0;
+        // 空 sid 不会走到这里；令牌传有效句柄，语义是"这个令牌里有没有该组"。
+        let ok = ffi::CheckTokenMembership(probe, sid, &mut member);
+        if has_link {
+            ffi::CloseHandle(linked.LinkedToken);
+        }
+        ffi::CloseHandle(token);
+        ffi::FreeSid(sid);
+        ok != 0 && member != 0
+    }
+}
+
 #[derive(Debug)]
 pub enum Relaunch {
     /// 提权副本已拉起（本进程应随即退出）

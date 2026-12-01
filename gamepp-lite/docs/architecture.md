@@ -36,7 +36,7 @@ gamepp-lite/
     │   ├── foreground.rs       前台窗口 → PID → 映像路径（识别入口，含优先级/图形运行时采样）
     │   ├── process.rs          进程路径 / 存活 / 优先级 / 模块枚举
     │   ├── single.rs           命名互斥体 + 命名事件（单实例与唤醒）
-    │   ├── autostart.rs        HKCU\...\Run 读写
+    │   ├── autostart.rs        Run 键读写（HKCU/HKLM 单份）+ 启动链提权策略
     │   ├── icon.rs             .ico 字节 → HICON
     │   ├── time.rs             epoch → 本地时间（FileTimeToLocalFileTime）
     │   └── msgbox.rs           MessageBoxW（单实例提示）
@@ -85,7 +85,7 @@ gamepp-lite/
 | `opt::state` | 原版进程内全局结构体 + 服务标记表 | 落盘成 `opt-state.ini`，语义等价；另记录被结束的 Wallpaper Engine（还原时重启） |
 | `services::tray` | `wapTray` / `createAppTray` / `Game_Traymenu` / `displayBalloon` | 原生 `HMENU` 菜单 |
 | `win::single` | `requestSingleInstanceLock` + `second-instance` | 互斥体 + 命名事件 |
-| `win::autostart` | `isStartedWithOs` | `HKCU\...\Run` |
+| `win::autostart` | `isStartedWithOs` | `HKCU` / `HKLM\...\Run`（只写一份，见 6.9） |
 
 ---
 
@@ -192,9 +192,14 @@ gamepp-lite/
 ```
 main → 安装 crash log → acquire(mutex)
      ├─ 失败 → SetEvent(awake) 成功则静默退出；失败才 MessageBox（避免"闪退"错觉）
-     └─ 成功 → opt::startup_state()（读盘 + 对账）→ spawn(tray, 对账后的状态)
+     └─ 成功 → auto_elevate_on_launch（未提权且开关开启 → runas 拉起副本，本进程退出；见 6.8）
+              → autostart::dedupe（两份 Run 值收敛成一份；见 6.9）
+              → opt::startup_state()（读盘 + 对账）→ spawn(tray, 对账后的状态)
               → spawn(awake_listener) → Services::start(watcher) → run_native(App::new(.., startup))
 ```
+
+提权判定必须排在**对账与建托盘之前**：副本要接管的是"干净的首次启动"，先起一套托盘与
+watcher 再退出，会和副本重复一遍（两个图标、两份日志）。
 
 启动顺序里 **对账必须在建托盘之前**：托盘图标与 ② 页徽章都用同一个结果，否则会出现
 "托盘显示未优化、界面显示已优化"这种自相矛盾。对账逻辑见 6.4。
@@ -292,6 +297,76 @@ assets/app-opt.ico  绿底 + 对勾  ← 已优化
 **必须先让出互斥体**：提权副本是同一会话的新进程，会看到我们持有的同名互斥体，把自己判成
 "第二个实例"→ 唤醒我们 → 直接退出。那样点完按钮只会看到窗口消失（这个坑踩过）。
 
+### 6.8 启动时自动申请管理员权限
+
+Run 键与双击都**不带管理员令牌**；不自己申请，进程就只是一个"只能看不能改"的壳
+（识别、托盘可用，Windows 优化全部禁用）。所以 `main` 在抢到单实例锁之后、建托盘之前
+做一次判定，由 ③ 页「启动时自动申请管理员权限」（`settings.elevate_on_start`）控制：
+
+```
+auto_elevate_on_launch(launched_by_os, 设置开关)         ← 不动互斥体，持锁等到自己退出
+├─ 参数含 --elevate-attempted → Skipped（一条启动链只申请一次，防无限重启）
+├─ is_elevated()              → Skipped（UAC 关闭 / 从提权终端启动）
+├─ 设置开关关闭                → Skipped
+├─ 不在管理员组（链接令牌判定）→ Degraded：会弹"输入凭据"且副本落在别人的 LOCALAPPDATA
+└─ ShellExecuteExW("runas", 自身, 参数)
+     ├─ 成功：HandedOff，本进程 return Ok(())（锁随之释放），副本靠短重试接管
+     ├─ 用户点"否"（ERROR_CANCELLED）→ Degraded，本实例继续持锁运行
+     └─ 拉起失败                     → Degraded，本实例继续持锁运行
+```
+
+副本参数按来源分两种，只有这点区别：
+
+| 来源 | 参数 | 副本表现 |
+|---|---|---|
+| 开机自启（`--autostart`） | `--autostart --elevate-attempted` | 不弹窗口，直接进托盘 |
+| 手动启动（双击/快捷方式） | `--elevate-attempted` | 正常出主窗口 |
+
+**与「开机自启」开关互不影响**：自启决定"登录后是否自动拉起"，本项决定"拉起后拿不拿
+管理员"。两者都开 = 登录后静默变管理员；只开自启 = 普通权限托盘；只开本项 = 双击启动
+也要管理员。已有一个实例在跑时不会弹 UAC —— 提权排在单实例判定**之后**，第二次启动
+直接走"唤醒已有实例"。
+
+**与 6.7 的关键差异：这里的互斥体不能让出。** 6.7 是用户主动点击，没有竞争者，先 release
+再启动最省事；自启则有**两个**竞争者：`apply()` 在提权状态下会同时写 HKCU 与 HKLM 两份
+`Run` 值，登录时 Explorer 会拉起两个实例。若先让出锁，第二个实例会在 UAC 弹窗等待期间
+抢到锁并再发起一次提权（两个 UAC 框，且两个副本互相唤醒）。
+
+所以顺序反过来：**持锁不放 → 拉起副本 → 本进程立刻退出（锁随进程释放）→ 副本短重试
+接管**。`main` 的 ① 步对带 `--elevate-attempted` 的进程做 40×120ms 重试，仍抢不到才按
+"已有实例在运行"处理（唤醒对方后退出）。这样把 UAC 弹窗期间的空档彻底关掉。
+
+- **权限状态检测**：`opt::is_elevated`（TokenElevation）+ `opt::in_admin_group`
+  （`CheckTokenMembership` 对 **TokenLinkedToken** 判定）。不能直接对当前令牌问
+  Administrators：UAC 过滤后的令牌里该组是 `SE_GROUP_USE_FOR_DENY_ONLY`，直接问一律
+  返回 FALSE —— 管理员会被判成标准用户（实测踩到，`在管理员组=false` 而实际在组里）。
+- **失败回退**：`Degraded` 不阻断启动，正常进托盘/识别；原因一路进 `runtime.log`
+  （tag=elevate）和 ② 页「执行日志」（自启时窗口是隐藏的，用户只能从那里看到原因）。
+- **兼容性**：UAC 关闭或已提权 → 直接跳过，不会重复弹窗；标准用户不自动提权（避免每次
+  登录都要凭据、且配置写到管理员账户下）；一次性标记避免"提权没生效→再拉起"的死循环；
+  提权副本的 cwd 会变成 `%SystemRoot%\System32`，所以程序内一律用绝对路径
+  （`current_exe` / `%LOCALAPPDATA%`，资源全部 `include_bytes!` 进 exe）。
+- **代价**：开着 UAC 确认的机器上，每次启动要点一次"是"；不想被问就关掉本项，改用 ② 页
+  按需提权。要彻底免弹窗只能改用**计划任务 + 最高权限**（任务本身带管理员令牌），
+  那会换掉 `Run` 键这套自启机制，本次不做。
+
+### 6.9 开机自启的作用域（只写一份）
+
+`autostart::apply()` **同一时刻只维护一个作用域**：提权时写 `HKLM`（覆盖所有用户，含当前
+用户），未提权时写 `HKCU`；切换作用域时把旧的那份删掉。
+
+以前是"HKCU 必写、提权时再写 HKLM"，于是同一台机器上两份并存，后果不只是列表难看：
+
+- 任务管理器「启动应用」出现**两行同名项**（每个作用域一行）；
+- 两行的启停标记（`StartupApproved\Run`，HKCU / HKLM 各一份）**互相独立** —— 用户禁用
+  其中一行，程序照样从另一行启动，表现为"明明禁用了还自启"；
+- 登录时拉起两个进程，第二个只能唤醒第一个后退出，还给 UAC 多一个竞争者（见 6.8）。
+
+历史状态由启动时的一次清理收敛：`autostart::dedupe()` 在提权判定之后跑（见 6.1 的 ②.5），
+两份都在时保留"未被系统禁用"的那份（都禁用则留 HKLM）；删 HKCU 不需要管理员，只有"要删
+HKLM"那一种才要求当前进程已提权，否则留到下次以管理员身份启动再清。安装器同样只写 HKLM，
+并顺手删掉遗留的 HKCU 值 —— 否则升级一次又把两行带回来。
+
 ---
 
 ## 7. 配置与持久化
@@ -300,7 +375,7 @@ assets/app-opt.ico  绿底 + 对勾  ← 已优化
 
 | 文件 | 内容 |
 |---|---|
-| `config.json` | 识别节拍、稳定轮数、托盘开关、自启、数据保留、`opt`（优化清单 + 两个自动化开关） |
+| `config.json` | 识别节拍、稳定轮数、托盘开关、自启（`autostart`）、启动时自动提权（`elevate_on_start`，旧名 `elevate_on_autostart` 兼容读入）、数据保留、`opt`（优化清单 + 两个自动化开关） |
 | `gamelib.json` | 游戏库（exe、显示名、标签） |
 | `opt-state.ini` | 优化状态：是否已优化、停过哪些服务、被结束的 Wallpaper Engine、上一套 / 当前电源方案、改过优先级的进程（pid+名字）、写入时的开机标记 |
 | `runtime.log` | 启动 / 托盘 / 优化逐行流水（排查"闪退"与优化失败） |

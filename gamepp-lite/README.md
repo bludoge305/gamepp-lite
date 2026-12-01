@@ -48,12 +48,16 @@ target\release\gamepp-lite.exe
 
 ```cmd
 build-installer.cmd                                 :: 在仓库根目录执行
-dist\gamepp-lite-setup-0.2.9.exe                    :: 交互式
-dist\gamepp-lite-setup-0.2.9.exe /S /D=D:\Tools\Lite :: 静默
-dist\gamepp-lite-setup-0.2.9.exe /uninstall          :: 卸载
+dist\gamepp-lite-setup-0.3.0.exe                    :: 交互式
+dist\gamepp-lite-setup-0.3.0.exe /S /D=D:\Tools\Lite :: 静默
+dist\gamepp-lite-setup-0.3.0.exe /uninstall          :: 卸载
 ```
 
 > Windows 优化需要管理员权限：② 页顶部有「以管理员身份重启」，未提权时只会记录"已跳过"。
+> 无论是开机自启（Run 键）还是双击启动，进程拿到的都是普通权限，程序会**自己发起一次
+> UAC 提权**并让副本接手；点「否」或失败则降级为普通权限继续运行（识别与托盘照常），
+> 原因写进 ② 页执行日志。该行为可在 ③ 页「启动时自动申请管理员权限」关闭，
+> 它与「开机自启」互不影响（一个管是否随登录启动，一个管启动后要不要管理员）。
 
 ## 图标与托盘状态
 

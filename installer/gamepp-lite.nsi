@@ -127,17 +127,17 @@ Section "Install" SEC_INSTALL
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; 自启项：安装器不主动开启（保持「由用户在程序内打开」的语义），但只要任一作用域
-  ; 已经开着，就把两处都改写到本次安装目录并补齐 —— 否则用 /D 换目录升级后旧值仍
-  ; 指向老路径，登录时进程根本不会被拉起，表现为「自启不生效」且毫无日志。
-  ; HKLM 那一份负责多账号机器的「装一次、谁登录都自启」，安装器本身就是 admin，
-  ; 由它来写最省事；程序内开关只在提权时才同步两侧，避免两处状态打架。
-  ; 注意提权上下文里的 HKCU = 点 UAC 的那个账号，与程序内开关同一口径。
+  ; 已经开着，就把值改写到本次安装目录 —— 否则用 /D 换目录升级后旧值仍指向老路径，
+  ; 登录时进程根本不会被拉起，表现为「自启不生效」且毫无日志。
+  ; **只写 HKLM 一份**：它覆盖所有用户（含当前用户）。两份都写会让任务管理器
+  ; 「启动应用」出现两行同名项，且两行的启停标记互相独立（禁一行另一行照样启动）。
+  ; 安装器本身是 admin，写 HKLM 不需要额外提权；顺手把历史遗留的 HKCU 那份删掉。
   ReadRegStr $4 HKCU "${APP_RUNKEY}" "${APP_RUNVALUE}"
   ReadRegStr $5 HKLM "${APP_RUNKEY}" "${APP_RUNVALUE}"
   ${If} $4 != ""
   ${OrIf} $5 != ""
-    WriteRegStr HKCU "${APP_RUNKEY}" "${APP_RUNVALUE}" '"$INSTDIR\${APP_EXE}" --autostart'
     WriteRegStr HKLM "${APP_RUNKEY}" "${APP_RUNVALUE}" '"$INSTDIR\${APP_EXE}" --autostart'
+    DeleteRegValue HKCU "${APP_RUNKEY}" "${APP_RUNVALUE}"
   ${EndIf}
 
   ; 快捷方式（/noshortcuts 可关掉；默认只建开始菜单，/desktop 加桌面）

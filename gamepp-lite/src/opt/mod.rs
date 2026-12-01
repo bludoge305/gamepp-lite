@@ -63,6 +63,11 @@ pub fn is_elevated() -> bool {
     elevate::is_elevated()
 }
 
+/// 当前账户是否属于内置管理员组（未提权的管理员也算）。
+pub fn in_admin_group() -> bool {
+    elevate::in_admin_group()
+}
+
 /// 以管理员身份重启本程序（UAC）。
 pub fn relaunch_as_admin() -> elevate::Relaunch {
     elevate::relaunch("")
